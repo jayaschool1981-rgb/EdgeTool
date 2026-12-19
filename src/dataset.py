@@ -43,6 +43,18 @@ def format_example_messages(example: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def is_valid_row(example: dict[str, Any]) -> bool:
+    """Return True if the row has non-empty query, valid JSON tools list, and valid JSON answers list."""
+    try:
+        if not example.get("query") or not str(example["query"]).strip():
+            return False
+        tools = json.loads(example["tools"]) if isinstance(example["tools"], str) else example["tools"]
+        answers = json.loads(example["answers"]) if isinstance(example["answers"], str) else example["answers"]
+        return isinstance(tools, list) and len(tools) > 0 and isinstance(answers, list) and len(answers) > 0
+    except Exception:
+        return False
+
+
 def load_and_split_dataset(
     dataset_name: str = "argilla/apigen-function-calling",
     train_size: int = 2500,
@@ -55,8 +67,10 @@ def load_and_split_dataset(
     raw_ds = load_dataset(dataset_name, split="train")
     shuffled = raw_ds.shuffle(seed=seed)
 
-    total_needed = min(len(shuffled), train_size + eval_size)
-    subset = shuffled.select(range(total_needed))
+    candidate_count = min(len(shuffled), (train_size + eval_size) * 2)
+    filtered = shuffled.select(range(candidate_count)).filter(is_valid_row)
+    total_needed = min(len(filtered), train_size + eval_size)
+    subset = filtered.select(range(total_needed))
     formatted = subset.map(format_example_messages, remove_columns=subset.column_names)
 
     actual_eval = min(eval_size, len(formatted) // 5 if len(formatted) < train_size + eval_size else eval_size)
